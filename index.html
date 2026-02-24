@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Java Runtime — How It Works</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Syne:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0e1a;
+    --surface: #0f1628;
+    --surface2: #151d35;
+    --border: #1e2d52;
+    --accent: #f0a500;
+    --accent2: #00d4ff;
+    --accent3: #7c3aed;
+    --green: #00e676;
+    --red: #ff4d6d;
+    --text: #e8eaf6;
+    --muted: #6b7db3;
+    --jdk: #f0a500;
+    --jre: #00d4ff;
+    --jvm: #7c3aed;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Syne', sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Grid background */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: 
+      linear-gradient(rgba(30,45,82,0.3) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(30,45,82,0.3) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 40px 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  header {
+    text-align: center;
+    margin-bottom: 48px;
+  }
+
+  header h1 {
+    font-size: clamp(2rem, 5vw, 3.2rem);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    background: linear-gradient(135deg, var(--jdk) 0%, var(--jre) 50%, var(--jvm) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    margin-bottom: 12px;
+  }
+
+  header p {
+    color: var(--muted);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85rem;
+  }
+
+  /* Steps nav */
+  .steps-nav {
+    display: flex;
+    gap: 8px;
+    justify-content: center;
+    margin-bottom: 40px;
+    flex-wrap: wrap;
+  }
+
+  .step-btn {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.75rem;
+    padding: 8px 16px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--muted);
+    cursor: pointer;
+    transition: all 0.2s;
+    white-space: nowrap;
+  }
+
+  .step-btn:hover { border-color: var(--muted); color: var(--text); }
+  .step-btn.active { color: var(--bg); font-weight: 700; }
+  .step-btn[data-step="0"].active { background: var(--jdk); border-color: var(--jdk); }
+  .step-btn[data-step="1"].active { background: var(--jre); border-color: var(--jre); }
+  .step-btn[data-step="2"].active { background: #4ade80; border-color: #4ade80; }
+  .step-btn[data-step="3"].active { background: var(--red); border-color: var(--red); }
+  .step-btn[data-step="4"].active { background: var(--accent3); border-color: var(--accent3); }
+  .step-btn[data-step="5"].active { background: #f97316; border-color: #f97316; }
+  .step-btn[data-step="6"].active { background: var(--green); border-color: var(--green); }
+
+  /* Main stage */
+  .stage {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 32px;
+    margin-bottom: 24px;
+    min-height: 340px;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+
+  .stage-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .stage-badge {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 3px;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+  }
+
+  .stage-title {
+    font-size: 1.4rem;
+    font-weight: 800;
+  }
+
+  .stage-body {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+    flex: 1;
+  }
+
+  @media (max-width: 600px) {
+    .stage-body { grid-template-columns: 1fr; }
+  }
+
+  .code-panel {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+
+  .code-panel-header {
+    background: var(--surface2);
+    padding: 8px 16px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.7rem;
+    color: var(--muted);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .dot { width: 8px; height: 8px; border-radius: 50%; }
+  .dot-r { background: #ff5f57; }
+  .dot-y { background: #ffbd2e; }
+  .dot-g { background: #28c840; }
+
+  .code-content {
+    padding: 16px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.78rem;
+    line-height: 1.7;
+    white-space: pre;
+    overflow-x: auto;
+  }
+
+  .hl-keyword { color: #569cd6; }
+  .hl-class { color: #4ec9b0; }
+  .hl-string { color: #ce9178; }
+  .hl-comment { color: #6a9955; }
+  .hl-method { color: #dcdcaa; }
+  .hl-number { color: #b5cea8; }
+
+  .info-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .info-card {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+  }
+
+  .info-card-title {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.7rem;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    margin-bottom: 8px;
+  }
+
+  .info-card-body {
+    font-size: 0.88rem;
+    line-height: 1.6;
+    color: var(--text);
+  }
+
+  /* Visual diagrams */
+  .diagram {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    align-items: stretch;
+  }
+
+  .diagram-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .diagram-box {
+    flex: 1;
+    padding: 10px 14px;
+    border-radius: 6px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-align: center;
+    border: 1px solid;
+    transition: all 0.3s;
+  }
+
+  .diagram-arrow {
+    font-size: 1.2rem;
+    color: var(--muted);
+  }
+
+  .diagram-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.65rem;
+    color: var(--muted);
+    text-align: center;
+    margin-top: 2px;
+  }
+
+  /* Memory viz */
+  .memory-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+
+  .memory-region {
+    border-radius: 6px;
+    padding: 10px;
+    border: 1px solid;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.7rem;
+  }
+
+  .memory-region-name {
+    font-weight: 700;
+    margin-bottom: 4px;
+  }
+
+  .memory-region-desc {
+    color: var(--muted);
+    font-size: 0.65rem;
+    line-height: 1.4;
+  }
+
+  /* Progress bar */
+  .progress-bar {
+    display: flex;
+    gap: 4px;
+    margin-top: 8px;
+  }
+
+  .progress-segment {
+    height: 3px;
+    flex: 1;
+    border-radius: 2px;
+    background: var(--border);
+    transition: background 0.3s;
+  }
+
+  .progress-segment.done { background: var(--green); }
+  .progress-segment.active { background: var(--accent); }
+
+  /* Animation */
+  .stage { animation: fadeIn 0.3s ease; }
+
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .highlight-box {
+    display: inline-block;
+    padding: 2px 6px;
+    border-radius: 3px;
+    font-weight: 700;
+  }
+
+  .nav-btns {
+    display: flex;
+    gap: 12px;
+    justify-content: center;
+  }
+
+  .nav-btn {
+    font-family: 'Syne', sans-serif;
+    font-weight: 700;
+    font-size: 0.9rem;
+    padding: 12px 28px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface2);
+    color: var(--text);
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+
+  .nav-btn:hover { background: var(--surface); border-color: var(--muted); }
+  .nav-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+  .nav-btn.primary {
+    background: var(--accent);
+    color: var(--bg);
+    border-color: var(--accent);
+  }
+  .nav-btn.primary:hover { background: #ffc133; }
+
+  .full-diagram {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0;
+  }
+
+  .nest-box {
+    width: 100%;
+    border-radius: 10px;
+    padding: 16px;
+    border: 2px solid;
+    position: relative;
+  }
+
+  .nest-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    position: absolute;
+    top: -10px;
+    left: 16px;
+    padding: 0 6px;
+    background: var(--surface);
+  }
+
+  .flow-arrow {
+    font-size: 1.5rem;
+    color: var(--muted);
+    margin: 4px 0;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>Running a Java Program</h1>
+    <p>// an interactive walkthrough of JDK → JRE → JVM</p>
+  </header>
+
+  <div class="steps-nav" id="stepsNav"></div>
+
+  <div class="stage" id="stage"></div>
+
+  <div class="nav-btns">
+    <button class="nav-btn" id="prevBtn" onclick="changeStep(-1)">← Prev</button>
+    <button class="nav-btn primary" id="nextBtn" onclick="changeStep(1)">Next →</button>
+  </div>
+</div>
+
+<script>
+const steps = [
+  {
+    label: "① Source Code",
+    badge: "JDK",
+    badgeColor: "#f0a500",
+    title: "You write HelloWorld.java",
+    left: {
+      type: "code",
+      filename: "HelloWorld.java",
+      content: `<span class="hl-keyword">public class</span> <span class="hl-class">HelloWorld</span> {
+  <span class="hl-keyword">public static void</span> <span class="hl-method">main</span>(String[] args) {
+    System.out.<span class="hl-method">println</span>(
+      <span class="hl-string">"Hello, World!"</span>
+    );
+  }
+}`
+    },
+    right: {
+      type: "info",
+      cards: [
+        { title: "What is this?", body: "This is your <b>source code</b> — plain text written in the Java language. The computer can't execute this directly." },
+        { title: "Who handles it?", body: "The <span class='highlight-box' style='background:#f0a5001a;color:#f0a500'>JDK (Java Development Kit)</span> is responsible for compiling this into something executable." },
+        { title: "What's in the JDK?", body: "The compiler <code>javac</code>, debugger, profiler, documentation tools, and the JRE itself." }
+      ]
+    }
+  },
+  {
+    label: "② Compile",
+    badge: "JDK · javac",
+    badgeColor: "#f0a500",
+    title: "javac compiles to Bytecode",
+    left: {
+      type: "code",
+      filename: "terminal",
+      content: `<span class="hl-comment"># You run this command:</span>
+$ <span class="hl-keyword">javac</span> HelloWorld.java
+
+<span class="hl-comment"># This produces:</span>
+HelloWorld.<span class="hl-class">class</span>  ✓
+
+<span class="hl-comment"># The .class file contains</span>
+<span class="hl-comment"># platform-independent bytecode,</span>
+<span class="hl-comment"># not machine code.</span>`
+    },
+    right: {
+      type: "diagram",
+      content: `
+        <div class="diagram">
+          <div style="text-align:center;margin-bottom:8px;">
+            <div class="diagram-box" style="background:#f0a5001a;border-color:#f0a500;color:#f0a500;max-width:200px;margin:0 auto;">HelloWorld.java</div>
+            <div class="diagram-label">Human-readable source</div>
+          </div>
+          <div style="text-align:center;font-size:1.8rem;color:#f0a500;">↓</div>
+          <div style="text-align:center;background:#1a1200;border:1px solid #f0a500;border-radius:8px;padding:12px;font-family:'JetBrains Mono',monospace;font-size:0.72rem;">
+            <div style="color:#f0a500;font-weight:700;margin-bottom:6px;">javac compiler</div>
+            <div style="color:#6b7db3;">Lexing → Parsing → Type Checking → Code Gen</div>
+          </div>
+          <div style="text-align:center;font-size:1.8rem;color:#00d4ff;">↓</div>
+          <div style="text-align:center;">
+            <div class="diagram-box" style="background:#00d4ff1a;border-color:#00d4ff;color:#00d4ff;max-width:200px;margin:0 auto;">HelloWorld.class</div>
+            <div class="diagram-label">Bytecode — runs on ANY platform</div>
+          </div>
+        </div>
+      `
+    }
+  },
+  {
+    label: "③ Launch JRE",
+    badge: "JRE",
+    badgeColor: "#4ade80",
+    title: "JRE sets up the runtime environment",
+    left: {
+      type: "code",
+      filename: "terminal",
+      content: `<span class="hl-comment"># You run this command:</span>
+$ <span class="hl-keyword">java</span> HelloWorld
+
+<span class="hl-comment"># The JRE kicks in and provides:</span>
+<span class="hl-comment">#  - Core class libraries</span>
+<span class="hl-comment">#    (java.lang, java.util...)</span>
+<span class="hl-comment">#  - Supporting files & configs</span>
+<span class="hl-comment">#  - The JVM itself</span>
+<span class="hl-comment">#  - Security manager</span>`
+    },
+    right: {
+      type: "info",
+      cards: [
+        { title: "What is the JRE?", body: "The <span class='highlight-box' style='background:#4ade801a;color:#4ade80'>JRE (Java Runtime Environment)</span> is everything needed to <i>run</i> a Java program, but not to develop one." },
+        { title: "What does it provide?", body: "Standard libraries like <code>System.out.println</code>, <code>String</code>, <code>ArrayList</code> — all the classes your program might call." },
+        { title: "JDK vs JRE", body: "JDK ⊃ JRE. Developers need the JDK. End users only need the JRE to run compiled programs." }
+      ]
+    }
+  },
+  {
+    label: "④ Class Loading",
+    badge: "JVM",
+    badgeColor: "#ff4d6d",
+    title: "ClassLoader loads .class files",
+    left: {
+      type: "code",
+      filename: "JVM internals",
+      content: `<span class="hl-comment">// ClassLoader finds and loads:</span>
+
+<span class="hl-number">1.</span> Bootstrap ClassLoader
+   → loads java.lang.*, java.util.*
+
+<span class="hl-number">2.</span> Extension ClassLoader
+   → loads javax.*, ext libs
+
+<span class="hl-number">3.</span> Application ClassLoader
+   → loads <span class="hl-class">HelloWorld</span>.class
+
+<span class="hl-comment">// Each is checked in order</span>
+<span class="hl-comment">// (parent delegation model)</span>`
+    },
+    right: {
+      type: "info",
+      cards: [
+        { title: "What's happening?", body: "The <span class='highlight-box' style='background:#ff4d6d1a;color:#ff4d6d'>ClassLoader</span> is the JVM subsystem that finds your <code>.class</code> file on disk (or network) and loads it into memory." },
+        { title: "Parent Delegation", body: "It always asks its parent loader first before trying itself — this prevents malicious code from hijacking core classes like <code>java.lang.String</code>." },
+        { title: "Lazy Loading", body: "Classes are loaded on-demand. Your <code>HelloWorld</code> class is only loaded when the JVM actually needs to run it." }
+      ]
+    }
+  },
+  {
+    label: "⑤ Verification",
+    badge: "JVM · Verifier",
+    badgeColor: "#7c3aed",
+    title: "Bytecode Verifier checks safety",
+    left: {
+      type: "code",
+      filename: "verification checks",
+      content: `<span class="hl-comment">// Verifier ensures bytecode:</span>
+
+✓ <span class="hl-string">Has valid format</span>
+  (correct .class structure)
+
+✓ <span class="hl-string">No stack overflows/underflows</span>
+  (stack frames are valid)
+
+✓ <span class="hl-string">Type safety</span>
+  (no int used where String expected)
+
+✓ <span class="hl-string">No illegal memory access</span>
+  (can't read arbitrary memory)
+
+✓ <span class="hl-string">No forged references</span>
+  (object types match)`
+    },
+    right: {
+      type: "info",
+      cards: [
+        { title: "Why verify?", body: "Bytecode could come from anywhere — the internet, a plugin, etc. The <span class='highlight-box' style='background:#7c3aed1a;color:#a78bfa'>Bytecode Verifier</span> ensures it's safe before execution, protecting the JVM sandbox." },
+        { title: "What it catches", body: "Malformed bytecode, type mismatches, illegal casts, stack corruption, and code that could crash or compromise the JVM." },
+        { title: "Result", body: "If verification passes, the code is trusted to run. If it fails, a <code>VerifyError</code> is thrown before a single instruction executes." }
+      ]
+    }
+  },
+  {
+    label: "⑥ JIT Compile",
+    badge: "JVM · JIT",
+    badgeColor: "#f97316",
+    title: "Interpreter + JIT Compilation",
+    left: {
+      type: "code",
+      filename: "execution engine",
+      content: `<span class="hl-comment">// First run: Interpreter</span>
+bytecode instruction <span class="hl-number">1</span> → execute
+bytecode instruction <span class="hl-number">2</span> → execute
+...  <span class="hl-comment">// slow but immediate</span>
+
+<span class="hl-comment">// Hot method detected! (called >10k×)</span>
+<span class="hl-class">JIT</span> compiler kicks in...
+
+<span class="hl-comment">// Compiles to native machine code:</span>
+<span class="hl-keyword">MOV</span> RAX, <span class="hl-number">0x4</span>
+<span class="hl-keyword">CALL</span> <span class="hl-method">println</span>
+...  <span class="hl-comment">// blazing fast!</span>
+
+<span class="hl-comment">// Result: cached native code</span>
+<span class="hl-comment">// reused on every future call</span>`
+    },
+    right: {
+      type: "info",
+      cards: [
+        { title: "Two-phase execution", body: "The <span class='highlight-box' style='background:#f973161a;color:#f97316'>Interpreter</span> runs bytecode immediately (line by line, slower). The JIT compiler watches for \"hot\" code paths." },
+        { title: "JIT = Just-In-Time", body: "When a method is called many times, the <span class='highlight-box' style='background:#f973161a;color:#f97316'>JIT Compiler</span> compiles it to native CPU instructions, making it as fast as C or C++." },
+        { title: "Optimizations", body: "JIT also does: inlining, dead code elimination, loop unrolling, and escape analysis — often making Java faster than ahead-of-time compiled code." }
+      ]
+    }
+  },
+  {
+    label: "⑦ Memory & GC",
+    badge: "JVM · Memory",
+    badgeColor: "#00e676",
+    title: "Memory Management & Garbage Collection",
+    left: {
+      type: "memory",
+    },
+    right: {
+      type: "info",
+      cards: [
+        { title: "Automatic Memory", body: "You never call <code>free()</code> in Java. The <span class='highlight-box' style='background:#00e6761a;color:#00e676'>Garbage Collector</span> automatically reclaims memory from objects with no live references." },
+        { title: "How GC works", body: "GC traces from \"roots\" (stack variables, statics) and marks reachable objects. Anything unreachable is swept away. Modern GC runs concurrently with your program." },
+        { title: "The result", body: "<code>Hello, World!</code> is printed to stdout. The JVM exits, releasing all memory back to the OS. Done! ✓" }
+      ]
+    }
+  }
+];
+
+let current = 0;
+
+function renderStepsNav() {
+  const nav = document.getElementById('stepsNav');
+  nav.innerHTML = steps.map((s, i) => `
+    <button class="step-btn ${i === current ? 'active' : ''}" 
+            data-step="${i}" onclick="goTo(${i})">${s.label}</button>
+  `).join('');
+}
+
+function goTo(i) {
+  current = i;
+  render();
+}
+
+function changeStep(d) {
+  current = Math.max(0, Math.min(steps.length - 1, current + d));
+  render();
+}
+
+function renderMemory() {
+  return `
+    <div class="memory-grid">
+      <div class="memory-region" style="background:#00e6760d;border-color:#00e676">
+        <div class="memory-region-name" style="color:#00e676">Heap</div>
+        <div class="memory-region-desc">All objects live here.<br><code>new String(...)</code><br>Managed by GC</div>
+      </div>
+      <div class="memory-region" style="background:#00d4ff0d;border-color:#00d4ff">
+        <div class="memory-region-name" style="color:#00d4ff">Stack</div>
+        <div class="memory-region-desc">Per-thread. Holds method frames, local variables, return addresses.</div>
+      </div>
+      <div class="memory-region" style="background:#f0a5000d;border-color:#f0a500">
+        <div class="memory-region-name" style="color:#f0a500">Method Area</div>
+        <div class="memory-region-desc">Class metadata, bytecode, static fields, constant pool.</div>
+      </div>
+      <div class="memory-region" style="background:#a78bfa1a;border-color:#7c3aed">
+        <div class="memory-region-name" style="color:#a78bfa">PC Register</div>
+        <div class="memory-region-desc">Per-thread pointer to the current bytecode instruction being executed.</div>
+      </div>
+    </div>
+  `;
+}
+
+function renderStage() {
+  const s = steps[current];
+  const stage = document.getElementById('stage');
+
+  let leftHTML = '';
+  if (s.left.type === 'code') {
+    leftHTML = `
+      <div class="code-panel">
+        <div class="code-panel-header">
+          <span class="dot dot-r"></span><span class="dot dot-y"></span><span class="dot dot-g"></span>
+          <span style="margin-left:4px">${s.left.filename}</span>
+        </div>
+        <div class="code-content">${s.left.content}</div>
+      </div>
+    `;
+  } else if (s.left.type === 'memory') {
+    leftHTML = `
+      <div class="info-panel">
+        <div style="font-family:'JetBrains Mono',monospace;font-size:0.7rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.1em;margin-bottom:4px">JVM Memory Regions</div>
+        ${renderMemory()}
+      </div>
+    `;
+  }
+
+  let rightHTML = '';
+  if (s.right.type === 'info') {
+    rightHTML = `<div class="info-panel">
+      ${s.right.cards.map(c => `
+        <div class="info-card">
+          <div class="info-card-title">${c.title}</div>
+          <div class="info-card-body">${c.body}</div>
+        </div>
+      `).join('')}
+    </div>`;
+  } else if (s.right.type === 'diagram') {
+    rightHTML = `<div class="info-panel">${s.right.content}</div>`;
+  }
+
+  // progress
+  const progressHTML = `
+    <div class="progress-bar">
+      ${steps.map((_, i) => `
+        <div class="progress-segment ${i < current ? 'done' : i === current ? 'active' : ''}"></div>
+      `).join('')}
+    </div>
+  `;
+
+  stage.innerHTML = `
+    <div>
+      <div class="stage-header">
+        <span class="stage-badge" style="background:${s.badgeColor}1a;color:${s.badgeColor};border:1px solid ${s.badgeColor}55">${s.badge}</span>
+        <span class="stage-title">${s.title}</span>
+      </div>
+      ${progressHTML}
+    </div>
+    <div class="stage-body">
+      ${leftHTML}
+      ${rightHTML}
+    </div>
+  `;
+
+  document.getElementById('prevBtn').disabled = current === 0;
+  document.getElementById('nextBtn').disabled = current === steps.length - 1;
+  document.getElementById('nextBtn').textContent = current === steps.length - 1 ? 'Done ✓' : 'Next →';
+}
+
+function render() {
+  renderStepsNav();
+  renderStage();
+}
+
+render();
+</script>
+</body>
+</html>
